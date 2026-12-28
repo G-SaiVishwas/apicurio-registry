@@ -38,6 +38,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -820,5 +821,73 @@ public class FileDescriptorUtilsTest {
 
         Descriptors.FieldDescriptor dKind = dReason.findFieldByName("kind");
         assertEquals("test.transitive.E", dKind.getEnumType().getContainingType().getFullName());
+    }
+
+    /**
+     * Test for Issue #11434: A type imported from a package whose name starts with the current
+     * package name must not be included in the current FileDescriptor.
+     */
+    @Test
+    public void testParseProtoFileWithDependencyPackageSharingPrefix() throws Exception {
+        String depSchema = """
+                syntax = "proto3";
+                package acme_common;
+                message Money {
+                  int64 amount = 1;
+                }
+                """;
+        String schema = """
+                syntax = "proto3";
+                package acme;
+                import "acme_common/money.proto";
+                message Order {
+                  acme_common.Money total = 1;
+                }
+                """;
+        Set<FileDescriptorUtils.ProtobufSchemaContent> deps = Set.of(
+                FileDescriptorUtils.ProtobufSchemaContent.of("acme_common/money.proto", depSchema));
+
+        Descriptors.FileDescriptor fd = FileDescriptorUtils.parseProtoFileWithDependencies(
+                FileDescriptorUtils.ProtobufSchemaContent.of("order.proto", schema), deps, null, true, true);
+
+        List<String> messageTypes = fd.getMessageTypes().stream().map(Descriptors.Descriptor::getName)
+                .collect(Collectors.toList());
+        assertEquals(List.of("Order"), messageTypes);
+        assertEquals("acme_common.Money", fd.findMessageTypeByName("Order").findFieldByName("total")
+                .getMessageType().getFullName());
+    }
+
+    /**
+     * Test for Issue #11434: Dots in the package name must be matched literally. Treating them as
+     * regex wildcards makes foo_bar match foo.bar and pulls the imported type into the FileDescriptor.
+     */
+    @Test
+    public void testParseProtoFileWithDottedPackageAndSimilarDependencyPackage() throws Exception {
+        String depSchema = """
+                syntax = "proto3";
+                package foo.bar.foo_bar;
+                message Money {
+                  int64 amount = 1;
+                }
+                """;
+        String schema = """
+                syntax = "proto3";
+                package foo.bar;
+                import "foo/bar/foo_bar/money.proto";
+                message Order {
+                  foo.bar.foo_bar.Money total = 1;
+                }
+                """;
+        Set<FileDescriptorUtils.ProtobufSchemaContent> deps = Set.of(
+                FileDescriptorUtils.ProtobufSchemaContent.of("foo/bar/foo_bar/money.proto", depSchema));
+
+        Descriptors.FileDescriptor fd = FileDescriptorUtils.parseProtoFileWithDependencies(
+                FileDescriptorUtils.ProtobufSchemaContent.of("order.proto", schema), deps, null, true, true);
+
+        List<String> messageTypes = fd.getMessageTypes().stream().map(Descriptors.Descriptor::getName)
+                .collect(Collectors.toList());
+        assertEquals(List.of("Order"), messageTypes);
+        assertEquals("foo.bar.foo_bar.Money", fd.findMessageTypeByName("Order").findFieldByName("total")
+                .getMessageType().getFullName());
     }
 }

@@ -780,24 +780,16 @@ public class FileDescriptorUtils {
      * @return true if a type is a parent type, false otherwise.
      */
     private static boolean isParentLevelType(ProtoType protoType, Optional<String> optionalPackageName) {
-        String typeName = protoType.toString();
         if (optionalPackageName.isPresent()) {
-            String packageName = optionalPackageName.orElseThrow(NoSuchElementException::new);
-
-            // If the type doesn't start with the package name, ignore it.
-            if (!typeName.startsWith(packageName)) {
-                return false;
-            }
             // We only want to consider the parent level types. The list can contain following,
             // [io.apicurio.foo.bar.Customer.Address, io.apicurio.foo.bar.Customer, google.protobuf.Timestamp]
             // We want to only get the type "io.apicurio.foo.bar.Customer" which is parent level type.
-            String[] typeNames = typeName.split(packageName)[1].split("\\.");
-            boolean isNotNested = typeNames.length <= 2;
-            return isNotNested;
+            return optionalPackageName.get().equals(protoType.getEnclosingTypeOrPackage());
         }
 
         // In case the package is not defined, we select the types that are not google types or metadata
         // types.
+        String typeName = protoType.toString();
         return !typeName.startsWith("google.type") && !typeName.startsWith("google.protobuf")
                 && !typeName.startsWith("metadata") && !typeName.startsWith("additionalTypes");
     }
